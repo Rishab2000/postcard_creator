@@ -5,7 +5,9 @@
 <title>Postcard creator</title>
 <!-- The site's main address: opens the production page. Both pages live in slide-maker.html, which
      is the dev page when opened directly. -->
-<script>location.replace('slide-maker.html?public');</script>
+<!-- GitHub Pages lets browsers keep a page for 10 minutes. The minute in the address makes each visit
+     or reload fetch the current version instead of a kept one. -->
+<script>location.replace('slide-maker.html?public&t=' + Math.floor(Date.now() / 60000));</script>
 <noscript><meta http-equiv="refresh" content="0; url=slide-maker.html?public"></noscript>
 </head>
 <body></body>
