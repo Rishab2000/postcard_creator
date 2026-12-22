@@ -184,20 +184,21 @@
     <div class="field keep-back back-only pub" id="backControls">
       <span>Message</span>
       <textarea id="message" rows="9" placeholder="Write your message. It fills the left column, then the right."></textarea>
-      <div class="seg" id="messageWeight">
+      <!-- The type is set on the dev page; production uses what was saved. -->
+      <div class="seg dev-only" id="messageWeight">
         <label><input type="radio" name="messageWeight" value="Regular" checked>Regular</label>
         <label title="Add ReplicaTrialTT-Medium.ttf to Fonts/Replica to use Medium"><input type="radio" name="messageWeight" value="Medium" disabled>Medium</label>
         <label><input type="radio" name="messageWeight" value="Bold">Bold</label>
       </div>
-      <label class="field">
+      <label class="field dev-only">
         <span>Type size <b id="messageSizeOut"></b></span>
         <input id="messageSize" type="range" min="8" max="32" step="0.5" value="16">
       </label>
-      <label class="field">
+      <label class="field dev-only">
         <span>Line height <b id="messageLeadingOut"></b></span>
         <input id="messageLeading" type="range" min="80" max="200" step="1" value="135">
       </label>
-      <label class="field">
+      <label class="field dev-only">
         <span>Letter spacing <b id="messageTrackingOut"></b></span>
         <input id="messageTracking" type="range" min="-10" max="20" step="0.5" value="0">
       </label>
@@ -205,12 +206,12 @@
     </div>
     <!-- The three boxes along the bottom: each one is stamped with what's typed here. -->
     <div class="field keep-back back-only pub" id="stampControls">
-      <span>Stamps</span>
+      <span class="dev-only">Stamps</span>
       <input id="stampName" type="text" placeholder="Name" aria-label="Name" maxlength="60">
       <input id="stampDate" type="text" placeholder="Date" aria-label="Date" maxlength="60">
       <input id="stampPlace" type="text" placeholder="Location" aria-label="Location" maxlength="60">
       <div class="row">
-        <input id="stampInk" type="color" aria-label="Stamp ink" title="Stamp ink">
+        <input id="stampInk" class="dev-only" type="color" aria-label="Stamp ink" title="Stamp ink">
         <button id="stampInkMatch" class="dev-only" type="button" disabled>Match front</button>
         <button id="stampAgain" type="button">Stamp again</button>
       </div>
@@ -1490,11 +1491,19 @@ const PX_PER_PT = 300 / 72;
 const STAMP_IDS = ['stampName', 'stampDate', 'stampPlace'];
 let stampSeed = randomSeed(), stampInk = null;                // null: the ink follows the front
 // The front gradient's majority colour: the one with the biggest share (the first, if they tie).
-// Columns has no gradient, so it uses that background's blue.
+// Colours too pale to read on the white card are skipped for the next biggest; if they're all pale,
+// it's the majority colour, darkened just enough. Columns has no gradient, so it uses that
+// background's blue.
+const MAX_INK_LUM = 0.45;                                     // relative luminance; yellow is about 0.8
+const luminance = c => c.map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+  .reduce((a, v, k) => a + v * [0.2126, 0.7152, 0.0722][k], 0);
 function frontInk() {
-  if (document.querySelector('input[name=mode]:checked').value === 'columns' || !palette.length)
-    return '#' + BLUE.map(v => v.toString(16).padStart(2, '0')).join('');
-  return palette.reduce((a, b) => b.weight > a.weight ? b : a).hex.toLowerCase();
+  const toHex = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const inks = palette.filter(c => c.weight > 0).sort((a, b) => b.weight - a.weight).map(c => hexToRgb(c.hex));
+  if (picked('mode') === 'columns' || !inks.length) return toHex(BLUE);
+  let ink = inks.find(c => luminance(c) <= MAX_INK_LUM) || inks[0];
+  while (luminance(ink) > MAX_INK_LUM) ink = ink.map(v => v * 0.96);
+  return toHex(ink);
 }
 function updateBack() {
   const pt = +$('messageSize').value, leading = +$('messageLeading').value, tracking = +$('messageTracking').value;
