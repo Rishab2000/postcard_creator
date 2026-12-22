@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Slide maker — 1920×1080</title>
 <!-- Two pages from this one file. Opened as is, it's the dev page, with every control. index.html (the
      site's main address) opens it with ?public: the production page, which shows only the parts marked
@@ -42,7 +43,6 @@
     font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   }
   .app { display: grid; grid-template-columns: 300px 1fr; gap: 28px; padding: 28px; min-height: 100vh; }
-  @media (max-width: 860px) { .app { grid-template-columns: minmax(0, 1fr); } }
   aside { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
   h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
   h1 small { display: block; font-weight: 400; font-size: 12px; opacity: .55; margin-top: 2px; }
@@ -143,6 +143,32 @@
     border-radius: 6px; box-shadow: 0 1px 0 var(--line), 0 10px 30px rgba(60, 40, 10, .12);
     background: var(--cream);
   }
+
+  /* Phones and narrow windows: one column. Title, Front / Back, the card, then the controls. The card
+     stays at the top while the controls scroll under it, so every change can be seen. */
+  @media (max-width: 860px) {
+    .app { display: flex; flex-direction: column; gap: 20px; min-height: 0;
+      padding: 16px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    aside { display: contents; }                            /* its parts take their place in the one column */
+    #serverRow, aside h1 { order: -2; }
+    #sideField, main { order: -1; }
+    main { position: sticky; top: 0; z-index: 2; justify-content: center; margin: -8px -16px; padding: 8px 16px; background: var(--paper); }
+    canvas { max-height: 52vh; max-height: 52svh; box-shadow: 0 1px 0 var(--line), 0 4px 14px rgba(60, 40, 10, .12); }
+    .draw-hint p { font-size: 14px; padding: 0 12px; }
+
+    /* Finger-sized controls. 16 px type also stops iPhones zooming in when a field is tapped. */
+    input[type=text], input[type=number], textarea, select, .colour-row input.hex { font-size: 16px; }
+    button, .seg label { min-height: 44px; }
+    .seg label { display: flex; align-items: center; justify-content: center; }
+    input[type=range] { height: 32px; margin: 0; }
+    .colour-row { grid-template-columns: 40px 96px minmax(0, 1fr) 38px 40px; }
+    .colour-row input[type=color] { width: 40px; height: 40px; }
+    .cmd button { min-height: 0; }
+    .row { flex-wrap: wrap; }
+    .row button { flex: 1 1 auto; }
+  }
+  /* A phone on its side has no height to spare: the card scrolls away with the page. */
+  @media (max-width: 860px) and (max-height: 520px) { main { position: static; } canvas { max-height: 80vh; } }
 </style>
 </head>
 <body>
