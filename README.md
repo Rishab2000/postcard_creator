@@ -12,7 +12,7 @@ python3 slide-maker-server.py
 
 There are two pages, both from `slide-maker.html`:
 
-- **Production:** http://127.0.0.1:8765. Only text and colour for the front, drawing on the card to change the pattern (if Spine was saved), and the back of the card.
+- **Production:** http://127.0.0.1:8765. Only text, type size and colour for the front, drawing on the card to change the pattern (if Spine was saved), and the back of the card.
 - **Dev:** http://127.0.0.1:8765/slide-maker.html. Every control, and saving.
 
 ## Use
