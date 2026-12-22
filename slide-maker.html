@@ -187,7 +187,7 @@
       <!-- The type is set on the dev page; production uses what was saved. -->
       <div class="seg dev-only" id="messageWeight">
         <label><input type="radio" name="messageWeight" value="Regular" checked>Regular</label>
-        <label title="Add ReplicaTrialTT-Medium.ttf to Fonts/Replica to use Medium"><input type="radio" name="messageWeight" value="Medium" disabled>Medium</label>
+        <label title="Add Medway-Medium.otf to Fonts/medway to use Medium"><input type="radio" name="messageWeight" value="Medium" disabled>Medium</label>
         <label><input type="radio" name="messageWeight" value="Bold">Bold</label>
       </div>
       <label class="field dev-only">
@@ -544,7 +544,7 @@ const CYCLE = [
 // The design is landscape, in 300 dpi pixels: a 2025 × 1425 frame sitting 37.5 px inside the trim.
 // In it, a message box (1950 × 1185.5, 37.5 px in) and below it three boxes (652.67 × 127, 37.5 px
 // in from the frame's bottom and sides, their 4 px borders overlapping). All borders 4 px #60605F,
-// drawn inside the box. The message is set in Replica Regular in two columns inside the big box:
+// drawn inside the box. The message is set in Medway in two columns inside the big box:
 // it fills the left column to the bottom, then the right; if it's too long, the type steps down until it fits. The bottom boxes are stamped (below).
 // For the portrait 5×7 the same landscape back is turned a quarter, as postcards are printed.
 const backArt = document.createElement('canvas');
@@ -602,7 +602,7 @@ function renderBack(message, type, stamps) {
 }
 
 // ---------- Rubber stamps (the back's three boxes) ----------
-// Each stamp is the typed text, set bold, then roughed up the way a hand stamp prints:
+// Each stamp is the typed text, thickened a little, then roughed up the way a hand stamp prints:
 //  - placed by hand: a few degrees off level, and not quite centred;
 //  - the rubber's edge wobbles, and ink squeezes out to a denser rim;
 //  - pressed unevenly: one side is lighter, and there the ink breaks up into patches of paper;
@@ -621,7 +621,7 @@ function valueNoise(seed) {   // smooth 2D noise, 0 to 1
   };
 }
 function makeStamp(raw, index, { seed: baseSeed, ink, riso }) {
-  const text = raw.trim().replace(/'/g, '\u2019');
+  const text = raw.trim();
   if (!text) return null;
   const key = JSON.stringify([text, baseSeed, ink, riso, stampFonts.family]);
   if (stampCache[index] && stampCache[index].key === key) return stampCache[index].canvas;
@@ -634,7 +634,7 @@ function makeStamp(raw, index, { seed: baseSeed, ink, riso }) {
   // 1. The text, crooked. Always at least 1° off, so it never looks typeset. Long text gets smaller,
   //    and a wide one tilts less, so it stays in its box.
   let size = 76;
-  const setSize = px => { size = px; c.font = `900 ${size}px ${stampFonts.family}`; };
+  const setSize = px => { size = px; c.font = `${size}px ${stampFonts.family}`; };
   setSize(size);
   const maxW = boxW - 70;
   if (c.measureText(text).width > maxW) setSize(Math.max(14, size * maxW / c.measureText(text).width));
@@ -646,6 +646,8 @@ function makeStamp(raw, index, { seed: baseSeed, ink, riso }) {
   c.translate(w / 2 + dx, h / 2 + dy); c.rotate(angle);
   c.textBaseline = 'alphabetic'; c.textAlign = 'center'; c.fillStyle = '#000';
   c.fillText(text, 0, (up - down) / 2);
+  c.lineWidth = size * 0.055; c.lineJoin = 'round'; c.strokeStyle = '#000';   // ink spread: Regular alone is too thin for a stamp
+  c.strokeText(text, 0, (up - down) / 2);
   c.setTransform(1, 0, 0, 1, 0, 0);
 
   // 2. The rubber: soften the outline a touch, then cut it again with a wobbling threshold.
@@ -1526,23 +1528,21 @@ $('stampInk').removeEventListener('input', update);
 $('stampInk').addEventListener('input', () => { stampInk = $('stampInk').value; updateBack(); });
 $('stampInkMatch').onclick = () => { stampInk = null; updateBack(); };
 $('stampAgain').onclick = () => { stampSeed = randomSeed(); updateBack(); };
-// The stamps are set in Replica Bold (Heavy's small openings clog with ink). The trial font draws a dot for every character it lacks (such
-// as & ! é), so it's only used for the ones it has; the rest come from the stand-in font.
+// The stamps are set in Medway Regular, like the message; makeStamp thickens it a little.
 async function loadStampFont() {
-  const face = new FontFace('ReplicaStamp', fontUrl('Replica/ReplicaTrialTT-Bold.ttf'),
-    { weight: '900', unicodeRange: 'U+20, U+2C-39, U+41-5A, U+61-7A, U+B7, U+2019' });
-  try { await face.load(); document.fonts.add(face); stampFonts.family = `ReplicaStamp, ${stampFonts.family}`; if (FORMAT.bleed) updateBack(); } catch (_) {}
+  const face = new FontFace('MedwayStamp', fontUrl('medway/Medway-Regular.otf'));
+  try { await face.load(); document.fonts.add(face); stampFonts.family = `MedwayStamp, ${stampFonts.family}`; if (FORMAT.bleed) updateBack(); } catch (_) {}
 }
 
-// Weights: Replica's Regular, Medium and Bold from Fonts/Replica, each loaded the first time it's
+// Weights: Medway's Regular, Medium and Bold from Fonts/medway, each loaded the first time it's
 // picked. A weight whose file isn't there stays greyed out (the folder has no Medium yet).
 const messageFaces = {};
 async function useMessageWeight(weight) {
   if (!SERVED) return;
   if (!messageFaces[weight]) {
-    const face = new FontFace(`ReplicaMessage${weight}`, fontUrl(`Replica/ReplicaTrialTT-${weight}.ttf`));
+    const face = new FontFace(`MedwayMessage${weight}`, fontUrl(`medway/Medway-${weight}.otf`));
     try { await face.load(); document.fonts.add(face); messageFaces[weight] = face.family; }
-    catch (_) { messageFontNote = `Couldn't load Replica ${weight}; the message uses a stand-in font.`; if (FORMAT.bleed) updateBack(); return; }
+    catch (_) { messageFontNote = `Couldn't load Medway ${weight}; the message uses a stand-in font.`; if (FORMAT.bleed) updateBack(); return; }
   }
   messageFamily = messageFaces[weight]; messageFontNote = '';
   if (FORMAT.bleed) updateBack();
@@ -1556,8 +1556,8 @@ async function checkWeights() {
   try {
     const files = await fontList();
     document.querySelectorAll('input[name=messageWeight]').forEach(r => {
-      r.disabled = !files.includes(`Replica/ReplicaTrialTT-${r.value}.ttf`);
-      r.closest('label').title = r.disabled ? `Add ReplicaTrialTT-${r.value}.ttf to Fonts/Replica to use ${r.value}` : '';
+      r.disabled = !files.includes(`medway/Medway-${r.value}.otf`);
+      r.closest('label').title = r.disabled ? `Add Medway-${r.value}.otf to Fonts/medway to use ${r.value}` : '';
     });
   } catch (_) {}
 }
@@ -1989,6 +1989,9 @@ async function exportPdf(withBleed) {
   try {
     // Two pages: the front, then the back.
     const b = FORMAT.bleed * S, sl = FORMAT.slug * S, tw = FORMAT.trimW * S, th = FORMAT.trimH * S;
+    // Draw the front now: update() leaves it to the next screen refresh, which may not have come yet
+    // (just loaded, just edited, or the tab is in the background).
+    render(art, readOpts());
     updateBack();
     let pages;
     if (withBleed) {
@@ -2038,9 +2041,9 @@ document.querySelectorAll('input[name=format]').forEach(r => r.addEventListener(
   await listFonts();                                         // the saved font has to be in the list first
   const fromProduction = applyProduction();
   productionNote();
-  // The message is set in Replica Regular, from the Fonts folder (so it needs the server).
+  // The message is set in Medway, from the Fonts folder (so it needs the server).
   if (SERVED) { checkWeights(); useMessageWeight(picked('messageWeight')); loadStampFont(); }
-  else messageFontNote = 'Replica needs the server; the message uses a stand-in font.';
+  else messageFontNote = 'Medway needs the server; the message uses a stand-in font.';
   try {
     const bytes = Uint8Array.from(atob(window.ABRIKO_OTF_BASE64), c => c.charCodeAt(0));
     const face = new FontFace('Abriko', bytes.buffer);

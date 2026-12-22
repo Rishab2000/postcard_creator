@@ -20,7 +20,7 @@ There are two pages, both from `slide-maker.html`:
 - Type a title, then set its size, line height and alignment.
 - Pick a font. Any `.otf`, `.ttf` or `.woff` dropped into `Fonts/` shows up after a reload.
 - Pick a background, a stripe style and colours. In **Spine**, drag on the preview to draw the line the bands follow.
-- Flip to **Back** to write the message: it fills the left column, then the right, in Replica, shrinking to fit. Name, date and location are stamped into the boxes below; **Stamp again** re-stamps them.
+- Flip to **Back** to write the message: it fills the left column, then the right, in Medway, shrinking to fit. Name, date and location are stamped into the boxes below; **Stamp again** re-stamps them.
 - Postcards export as two-page PDFs (front, then back): **PDF · 5×7** is the card at its final size; **PDF · bleed + marks** is the full sheet for the printer (0.5 in bleed, crop marks). Print at 100%, not "fit to page".
 - Slides save as PNG.
 
