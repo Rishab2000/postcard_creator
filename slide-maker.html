@@ -111,6 +111,8 @@
   .pub-only { display: none; }
   .public .pub-only { display: inline; }
   .public .dev-only, .public aside > *:not(.pub) { display: none !important; }
+  .presets-title { margin-top: 10px; }
+  .public .presets-title:has(+ #savedPalettes:empty) { display: none; }
   .public .palette { grid-template-columns: 1fr; }
   .public .palette > button:last-child { display: none; }
   /* Read-only (not the owner): saved palettes still load, but nothing that would change them shows. */
@@ -268,8 +270,8 @@
         <button id="addColour" type="button">Add colour</button>
         <button id="resetColours" type="button">Reset</button>
       </div>
-      <div class="row dev-only">
-        <input id="gradientSeed" type="number" min="1" max="999999" title="Gradient seed: where the colours sit">
+      <div class="row">
+        <input id="gradientSeed" class="dev-only" type="number" min="1" max="999999" title="Gradient seed: where the colours sit">
         <button id="shuffleGradient" type="button">Shuffle gradient</button>
       </div>
       <div class="hint dev-only" id="colourHint"></div>
@@ -277,6 +279,7 @@
         <input id="paletteName" type="text" placeholder="Palette name">
         <button id="savePalette" type="button">Save palette</button>
       </div>
+      <span class="pub-only presets-title">Designer presets</span>
       <div id="savedPalettes" class="palettes"></div>
     </div>
 
@@ -476,7 +479,8 @@
 
 <script>
 // ---------- Constants (same as the Swift script) ----------
-const S = 2;                // drawn in points, doubled to pixels
+const PRINT = 2;            // drawn in points, doubled to pixels (300 dpi)
+let S = PRINT;              // the scale being drawn: PRINT, or 1 while drawing a small screen's preview
 let W = 960, H = 540;       // the artwork in points (trim plus bleed): set by the Format picker
 
 // ---------- Formats ----------
@@ -519,7 +523,7 @@ function composePage(page, source = art) {
   const c = page.getContext('2d'), sl = FORMAT.slug * S;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = '#fff'; c.fillRect(0, 0, page.width, page.height);
-  c.drawImage(source, sl, sl);
+  c.drawImage(source, sl, sl, W * S, H * S);
   if (!FORMAT.bleed) return;
   const b = FORMAT.bleed * S, x0 = sl + b, y0 = sl + b, x1 = x0 + FORMAT.trimW * S, y1 = y0 + FORMAT.trimH * S;
   const gap = 0.03 * IN * S, len = 0.25 * IN * S;   // marks start 0.03 in outside the bleed, 0.25 in long
@@ -773,19 +777,16 @@ function makeMesh(w, h, rand) {
   const pm = (c, a) => [c[0] * a, c[1] * a, c[2] * a, 255 * a];   // premultiplied, 0…255
   const C = [upper.map(c => pm(c, 0)), upper.map(c => pm(c, 1)), lower.map(c => pm(c, 1)), lower.map(c => pm(c, 0))];
 
-  // Grid position of (u, v) in [0,4]×[0,3], bilinear inside a cell.
-  function pos(u, v) {
-    const ci = Math.min(Math.floor(u), COLS - 2), ri = Math.min(Math.floor(v), ROWS - 2);
-    const fu = u - ci, fv = v - ri;
-    const a = P[ri][ci], b = P[ri][ci + 1], c = P[ri + 1][ci], d = P[ri + 1][ci + 1];
-    return [
-      (a[0] * (1 - fu) + b[0] * fu) * (1 - fv) + (c[0] * (1 - fu) + d[0] * fu) * fv,
-      (a[1] * (1 - fu) + b[1] * fu) * (1 - fv) + (c[1] * (1 - fu) + d[1] * fu) * fv,
-    ];
-  }
+  // Flat copies for the pixel loop below, which runs hundreds of thousands of times: no arrays or
+  // closures are made per pixel. K has one row and column of repeats around the colours (for cr).
+  const px0 = new Float64Array(ROWS * COLS), py0 = new Float64Array(ROWS * COLS);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { px0[r * COLS + c] = P[r][c][0]; py0[r * COLS + c] = P[r][c][1]; }
+  const KW = COLS + 2, K = new Float64Array((ROWS + 2) * KW * 4);
+  for (let r = -1; r <= ROWS; r++) for (let c = -1; c <= COLS; c++) for (let ch = 0; ch < 4; ch++)
+    K[((r + 1) * KW + c + 1) * 4 + ch] = C[Math.max(0, Math.min(ROWS - 1, r))][Math.max(0, Math.min(COLS - 1, c))][ch];
   const cr = (p0, p1, p2, p3, t) =>
     0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
-  const at = (r, c) => C[Math.max(0, Math.min(ROWS - 1, r))][Math.max(0, Math.min(COLS - 1, c))];
+  const out = new Float64Array(4);
 
   // The gradient is smooth, so compute it at a quarter of the final resolution and scale up.
   const outW = Math.max(1, Math.round(w * S)), outH = Math.max(1, Math.round(h * S));
@@ -802,17 +803,20 @@ function makeMesh(w, h, rand) {
       let u = X * (COLS - 1);
       let v = Y < rowY[1] ? Y / rowY[1] : Y < rowY[2] ? 1 + (Y - rowY[1]) / (rowY[2] - rowY[1]) : 2 + (Y - rowY[2]) / (1 - rowY[2]);
       for (let k = 0; k < 6; k++) {
-        const [x, y] = pos(u, v);
-        const ri = Math.min(Math.floor(v), ROWS - 2);
+        // Grid position of (u, v) in [0,4]×[0,3], bilinear inside a cell.
+        const ci = Math.min(Math.floor(u), COLS - 2), ri = Math.min(Math.floor(v), ROWS - 2);
+        const fu = u - ci, fv = v - ri, g = ri * COLS + ci;
+        const x = (px0[g] * (1 - fu) + px0[g + 1] * fu) * (1 - fv) + (px0[g + COLS] * (1 - fu) + px0[g + COLS + 1] * fu) * fv;
+        const y = (py0[g] * (1 - fu) + py0[g + 1] * fu) * (1 - fv) + (py0[g + COLS] * (1 - fu) + py0[g + COLS + 1] * fu) * fv;
         u = Math.max(0, Math.min(COLS - 1, u + (X - x) * (COLS - 1)));
         v = Math.max(0, Math.min(ROWS - 1, v + (Y - y) / (rowY[ri + 1] - rowY[ri])));
       }
       const ci = Math.min(Math.floor(u), COLS - 2), ri = Math.min(Math.floor(v), ROWS - 2);
       const fu = u - ci, fv = v - ri;
-      const out = [0, 0, 0, 0];
       for (let ch = 0; ch < 4; ch++) {
-        const rowVal = rr => cr(at(rr, ci - 1)[ch], at(rr, ci)[ch], at(rr, ci + 1)[ch], at(rr, ci + 2)[ch], fu);
-        out[ch] = cr(rowVal(ri - 1), rowVal(ri), rowVal(ri + 1), rowVal(ri + 2), fv);
+        const k0 = (ri * KW + ci) * 4 + ch, k1 = k0 + KW * 4, k2 = k1 + KW * 4, k3 = k2 + KW * 4;
+        out[ch] = cr(cr(K[k0], K[k0 + 4], K[k0 + 8], K[k0 + 12], fu), cr(K[k1], K[k1 + 4], K[k1 + 8], K[k1 + 12], fu),
+                     cr(K[k2], K[k2 + 4], K[k2 + 8], K[k2 + 12], fu), cr(K[k3], K[k3 + 4], K[k3 + 8], K[k3 + 12], fu), fv);
       }
       const a = Math.max(0, Math.min(255, out[3]));
       const o = (py * bw + px) * 4;
@@ -1068,7 +1072,20 @@ function boxBlur(F, gw, gh, r, step) {
   }
 }
 
-function drawSpine(ctx, recipe, area, o) {
+// Where the bands run: the slow part of Spine, and it doesn't depend on the colours or the drawing
+// scale, so the last few are kept (Columns draws three at once).
+const spineFields = new Map();
+function spineField(recipe, area, o) {
+  const key = JSON.stringify([recipe.angle, recipe.shift, area, o.drawnSpine, o.bandSize, o.swell, o.soften, o.share, o.variety]);
+  let field = spineFields.get(key);
+  if (!field) {
+    field = makeSpineField(recipe, area, o);
+    if (spineFields.size >= 3) spineFields.delete(spineFields.keys().next().value);
+    spineFields.set(key, field);
+  }
+  return field;
+}
+function makeSpineField(recipe, area, o) {
   const rand = makeRng((Math.round(recipe.angle * 1000) ^ Math.round(recipe.shift * 7919)) >>> 0);
   const spine = o.drawnSpine && o.drawnSpine.length > 2 ? o.drawnSpine : randomSpine(area, rand);
   const pts = extendSpine(spine);
@@ -1079,7 +1096,8 @@ function drawSpine(ctx, recipe, area, o) {
     const a = rand() * Math.PI * 2, len = between(rand, 520, 1100);
     return { kx: Math.cos(a) * 2 * Math.PI / len, ky: Math.sin(a) * 2 * Math.PI / len, ph: rand() * Math.PI * 2, weight };
   });
-  const swellAt = (x, y) => swellWaves.reduce((acc, w) => acc + w.weight * Math.sin(w.kx * x + w.ky * y + w.ph), 0) / 0.8;
+  const [w0, w1, w2] = swellWaves, wave = (w, x, y) => w.weight * Math.sin(w.kx * x + w.ky * y + w.ph);
+  const swellAt = (x, y) => (wave(w0, x, y) + wave(w1, x, y) + wave(w2, x, y)) / 0.8;
 
   // Segments with unit normals, and normals at the joints (the average of the two sides), for the sign.
   const nSeg = pts.length - 1;
@@ -1103,12 +1121,28 @@ function drawSpine(ctx, recipe, area, o) {
   const gw = Math.ceil((area.w + 2 * margin) / cell) + 2, gh = Math.ceil((area.h + 2 * margin) / cell) + 2;
   const F = new Float32Array(gw * gh);
   let fMax = 0;
-  for (let j = 0; j < gh; j++) {
+  // In tiles: a segment can only be nearest somewhere in a tile if, from the tile's centre, it's no
+  // further than the nearest one plus the tile's diagonal. That leaves a few segments to check per
+  // point instead of all of them, with exactly the same result.
+  const TILE = 16, reach = Math.hypot(TILE, TILE) * cell + 1e-6;
+  const near = new Int32Array(nSeg), segD = new Float64Array(nSeg);
+  for (let tj = 0; tj < gh; tj += TILE) for (let ti = 0; ti < gw; ti += TILE) {
+    const cxT = gx0 + (ti + TILE / 2) * cell, cyT = gy0 + (tj + TILE / 2) * cell;
+    let minD = Infinity, nNear = 0;
+    for (let s = 0; s < nSeg; s++) {
+      let t = ((cxT - ax[s]) * dx[s] + (cyT - ay[s]) * dy[s]) / l2[s];
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      segD[s] = Math.hypot(ax[s] + t * dx[s] - cxT, ay[s] + t * dy[s] - cyT);
+      if (segD[s] < minD) minD = segD[s];
+    }
+    for (let s = 0; s < nSeg; s++) if (segD[s] <= minD + reach) near[nNear++] = s;
+  for (let j = tj, j1 = Math.min(gh, tj + TILE); j < j1; j++) {
     const py = gy0 + j * cell;
-    for (let i = 0; i < gw; i++) {
+    for (let i = ti, i1 = Math.min(gw, ti + TILE); i < i1; i++) {
       const px = gx0 + i * cell;
       let best = Infinity, bs = 0, bt = 0;
-      for (let s = 0; s < nSeg; s++) {
+      for (let q = 0; q < nNear; q++) {
+        const s = near[q];
         let t = ((px - ax[s]) * dx[s] + (py - ay[s]) * dy[s]) / l2[s];
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const qx = ax[s] + t * dx[s] - px, qy = ay[s] + t * dy[s] - py, d2 = qx * qx + qy * qy;
@@ -1123,10 +1157,16 @@ function drawSpine(ctx, recipe, area, o) {
       fMax = Math.max(fMax, Math.abs(f));
     }
   }
+  }
   // Soften: blurring the distance leaves it alone where it runs straight, but rounds the sharp
   // creases where bands from two sides of a bend meet into tongues, as in the sketches.
   for (let pass = 0; pass < 3; pass++) { boxBlur(F, gw, gh, blurR, 1); boxBlur(F, gw, gh, blurR, gw); }
   const { E, C } = bandEdges(pitch, o.share, o.variety, rand, fMax + pitch * 2);
+  return { spine, F, gw, gh, gx0, gy0, cell, E, C };
+}
+
+function drawSpine(ctx, recipe, area, o) {
+  const { spine, F, gw, gh, gx0, gy0, cell, E, C } = spineField(recipe, area, o);
 
   // Paint: each pixel finds its band; white bands go to paper, with a soft 1 px edge.
   const x0 = Math.round(area.x * S), y0 = Math.round(area.y * S);
@@ -1313,11 +1353,13 @@ function drawTitle(ctx, text, centreX, points, flatBorder, borderRand, borderIma
   ctx.fillStyle = rgb(PAPER);
   placed.forEach(p => ctx.fillText(p.t, p.x, p.y));
   ctx.restore();
-  return { width: Math.round(Math.max(...placed.map(p => p.left + p.right)) * S), size: Math.round(L.pt * S) };
+  return { width: Math.round(Math.max(...placed.map(p => p.left + p.right)) * PRINT), size: Math.round(L.pt * PRINT) };
 }
 
 // ---------- The whole slide ----------
-function render(canvas, opts) {
+const drawn = {};             // what render() keeps between redraws
+// keep: where to look for, and leave, the parts that can be reused.
+function render(canvas, opts, keep = drawn) {
   const { seed, borderSeed, mode, title, names, thickness, bend } = opts;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(S, 0, 0, S, 0, 0);
@@ -1326,13 +1368,25 @@ function render(canvas, opts) {
   const pos = rand() * CYCLE.length;
   const recipe = recipeAt(pos);
 
+  // Everything under the title (background, gradient, stripes) is kept from the last time and reused
+  // while only the title or the grain changes; the gradient alone, while only the pattern does.
+  const meshKey = JSON.stringify([S, W, H, opts.gradientSeed, meshPalette]);
+  const { title: _t, names: _n, riso: _r, typeSize: _ts, align: _a, lineHeight: _l, borderSeed: _bs, borderMode: _bm, ...under } = opts;
+  const underKey = JSON.stringify([meshKey, under]);
+  let bgMesh = null;
+  if (mode === 'mesh') {
+    if (keep.meshKey !== meshKey) { keep.mesh = makeMesh(W, H, makeRng(opts.gradientSeed)); keep.meshKey = meshKey; }   // the gradient has its own seed
+    bgMesh = keep.mesh;
+  }
+  let spines = [];
+  if (keep.underKey === underKey) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(keep.under, 0, 0); ctx.restore();
+    spines = keep.spines;
+  } else {
   ctx.fillStyle = rgb(CREAM); ctx.fillRect(0, 0, W, H);
   if (mode === 'columns') COLUMN_INKS.forEach((ink, i) => { ctx.fillStyle = rgb(ink); ctx.fillRect(W / 3 * i, 0, W / 3, H); });
-  // The gradient has its own seed, so it can be shuffled without moving the stripes.
-  const bgMesh = mode === 'mesh' ? makeMesh(W, H, makeRng(opts.gradientSeed)) : null;
   if (bgMesh) ctx.drawImage(bgMesh, 0, 0, W, H);
 
-  const spines = [];
   if (mode === 'columns') {
     // Each column its own pattern: 0, 4.5 and 8.5 steps along the loop from the random start.
     [0, 4.5, 8.5].forEach((off, i) =>
@@ -1340,18 +1394,25 @@ function render(canvas, opts) {
   } else {
     spines.push(drawPattern(ctx, recipe, { x: 0, y: 0, w: W, h: H }, opts));
   }
+    if (!keep.under) keep.under = document.createElement('canvas');
+    keep.under.width = canvas.width; keep.under.height = canvas.height;
+    keep.under.getContext('2d').drawImage(canvas, 0, 0);
+    keep.underKey = underKey; keep.spines = spines;
+  }
 
   let titleWidth;
   // Columns has its own three names centred on the same line, so no title there.
-  if (mode !== 'columns' && title.trim()) titleWidth = drawTitle(ctx, title, W / 2, opts.typeSize / S, null, makeRng(borderSeed),
+  if (mode !== 'columns' && title.trim()) titleWidth = drawTitle(ctx, title, W / 2, opts.typeSize / PRINT, null, makeRng(borderSeed),
     opts.borderMode === 'match' ? bgMesh : null, opts.align);   // plain has no gradient to borrow: own one
-  if (mode === 'columns') names.forEach((n, i) => drawTitle(ctx, n, W / 3 * (i + 0.5), opts.typeSize / S * 0.75, COLUMN_INKS[i], null, null, { h: 'centre', v: 'middle' },
-    W / 3 - 2 * (19 * opts.typeSize / S * 0.75 / 64) - 16));
+  if (mode === 'columns') names.forEach((n, i) => drawTitle(ctx, n, W / 3 * (i + 0.5), opts.typeSize / PRINT * 0.75, COLUMN_INKS[i], null, null, { h: 'centre', v: 'middle' },
+    W / 3 - 2 * (19 * opts.typeSize / PRINT * 0.75 / 64) - 16));
 
   // Riso grain (RisoGrain.makeMask's recipe, now with handles): paper shows through by `fade` on
   // average, `speckle` varies it per grain, `blotch` varies it in big soft patches. The Swift
   // script's values are fade .22, speckle .07, blotch .2, 2 px grain, 120 px blotches.
-  const { fade, speckle: spk, blotch: blt, grain, blotchSize } = opts.riso;
+  // Its sizes are in print pixels, so a small preview scales them down.
+  const { fade, speckle: spk, blotch: blt } = opts.riso, k = S / PRINT;
+  const grain = Math.max(1, Math.round(opts.riso.grain * k)), blotchSize = opts.riso.blotchSize * k;
   const cellsX = Math.max(1, Math.round(W * S / blotchSize)), cellsY = Math.max(1, Math.round(H * S / blotchSize));
   const grid = [];
   for (let y = 0; y <= cellsY; y++) { grid.push([]); for (let x = 0; x <= cellsX; x++) grid[y].push(rand()); }
@@ -1363,7 +1424,7 @@ function render(canvas, opts) {
   // exactly. The picture is split into three ink layers (how much each colour channel is darker
   // than the paper) and each layer is shifted its own way by up to `misregister` px, so colours
   // slip off the edges and paper or a second ink shows through. The direction comes from the seed.
-  const mis = opts.riso.misregister;
+  const mis = opts.riso.misregister * k;
   if (mis > 0) {
     const a = hash01(seed * 7 + 1) * Math.PI * 2;
     const offs = [1, 0.75, 0.45].map((r, k) => [Math.round(Math.cos(a + k * 2.2) * mis * r), Math.round(Math.sin(a + k * 2.2) * mis * r)]);
@@ -1413,13 +1474,13 @@ function readOpts() {
     mode: document.querySelector('input[name=mode]:checked').value,
     title: $('title').value,
     names: [0, 1, 2].map(i => $('name' + i).value),
-    thickness: +$('thickness').value / S,   // slider is in px, drawing is in points
+    thickness: +$('thickness').value / PRINT,   // slider is in px, drawing is in points
     bend: +$('wave').value,
     borderMode: document.querySelector('input[name=borderMode]:checked').value,
     style: document.querySelector('input[name=style]:checked').value,
     evenGaps: document.querySelector('input[name=evenGaps]:checked').value,
     drawnSpine: drawnRaw ? smoothSpine(drawnRaw, +$('smooth').value / 100) : null,
-    bandSize: +$('band').value / S,
+    bandSize: +$('band').value / PRINT,
     share: +$('share').value / 100,
     variety: +$('variety').value / 100,
     swell: +$('swell').value / 100,
@@ -1429,13 +1490,35 @@ function readOpts() {
     riso: { fade: +$('fade').value / 100, speckle: +$('speckle').value / 100, blotch: +$('blotch').value / 100,
             grain: +$('grain').value, blotchSize: +$('blotchSize').value, misregister: +$('misregister').value },
     typeSize: +$('typeSize').value,          // px; column names are set at ¾ of it
-    amp: +$('amp').value / S,                // sliders in px, drawing in points
-    len: +$('len').value / S,
+    amp: +$('amp').value / PRINT,                // sliders in px, drawing in points
+    len: +$('len').value / PRINT,
     ripple: +$('ripple').value / 100,
     arms: +$('arms').value,
     wobble: +$('wobble').value / 100 * GAP * 3,
   };
 }
+// The preview. Where the card is shown small (phones), it's drawn at half size: a quarter of the
+// pixels, and still as sharp as the screen can show. PDFs and PNGs always draw at full print size.
+const smallArt = document.createElement('canvas');
+let shownArt = art;
+function previewScale() {
+  // A phone may shrink a page wider than its screen to fit, so count the size the card really has.
+  const shrunk = Math.min(1, screen.width / innerWidth || 1);
+  const need = canvas.clientWidth * shrunk * (window.devicePixelRatio || 1);
+  return need && need <= (W + 2 * FORMAT.slug) * 1.15 ? 1 : PRINT;
+}
+function renderPreview(o) {
+  S = previewScale();
+  try {
+    if (S === PRINT) { shownArt = art; return render(art, o); }
+    if (smallArt.width !== W * S || smallArt.height !== H * S) { smallArt.width = W * S; smallArt.height = H * S; }
+    smallArt.getContext('2d', { willReadFrequently: true });   // the grain reads every pixel back
+    shownArt = smallArt;
+    return render(smallArt, o);
+  } finally { S = PRINT; }
+}
+let sizeTimer = 0, lastScale = 0;
+addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (previewScale() !== lastScale) update(); }, 200); });
 let pending = 0;
 function update() {
   meshPalette = palette.map(c => ({ ...c }));   // the gradient always draws with the current colour list
@@ -1476,8 +1559,9 @@ function update() {
   $('smoothField').classList.toggle('hidden', o.style !== 'spine' || !drawnRaw);
   cancelAnimationFrame(pending);
   pending = requestAnimationFrame(() => {
-    const { recipe, titleWidth, spines } = render(art, o);
-    if (FORMAT.bleed) updateBack(); else composePage(canvas);
+    lastScale = previewScale();
+    const { recipe, titleWidth, spines } = renderPreview(o);
+    if (side === 'back') updateBack(); else composePage(canvas, shownArt);
     const show = !PUBLIC && side === 'front' && o.style === 'spine' && $('showSpine').checked;
     $('spineLine').setAttribute('points', show ? spines.map(sp => sp.map(p => p.join(',')).join(' ')).join(' ') : '');
     $('status').textContent = `angle ${recipe.angle.toFixed(0)}°` +
@@ -1519,7 +1603,7 @@ function updateBack() {
     { texts: STAMP_IDS.map(id => $(id).value), seed: stampSeed, ink, riso: readOpts().riso });
   $('messageHint').textContent = !r.fits ? 'Too long to fit, even at the smallest size: the end is cut off.'
     : r.size < want - 0.5 ? `Shrunk to ${(r.size / PX_PER_PT).toFixed(1)} pt to fit both columns.` : messageFontNote;
-  composePage(canvas, side === 'back' ? backArt : art);
+  composePage(canvas, side === 'back' ? backArt : shownArt);
 }
 ['message', 'messageSize', 'messageLeading', 'messageTracking'].forEach(id => { $(id).removeEventListener('input', update); $(id).addEventListener('input', updateBack); });
 
@@ -1991,7 +2075,7 @@ async function exportPdf(withBleed) {
     const b = FORMAT.bleed * S, sl = FORMAT.slug * S, tw = FORMAT.trimW * S, th = FORMAT.trimH * S;
     // Draw the front now: update() leaves it to the next screen refresh, which may not have come yet
     // (just loaded, just edited, or the tab is in the background).
-    render(art, readOpts());
+    render(art, readOpts(), shownArt === art ? drawn : {});    // a phone keeps its small preview's parts instead
     updateBack();
     let pages;
     if (withBleed) {
@@ -2015,6 +2099,7 @@ $('pdfBleed').onclick = () => exportPdf(true);
 
 $('download').onclick = () => {
   const o = readOpts();
+  render(art, o); composePage(canvas, art);                  // full size, whatever the preview is
   const slug = (o.mode === 'columns' ? 'columns' : o.title.trim() || 'slide').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'slide';
   canvas.toBlob(async png => {
     const blob = FORMAT.dpi ? await withDpi(png, FORMAT.dpi) : png;
