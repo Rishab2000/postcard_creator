@@ -1,0 +1,122 @@
+{
+  "app": "slide-maker",
+  "version": 1,
+  "palettes": [
+    {
+      "name": "Pretty",
+      "colours": [
+        {
+          "hex": "#feec01",
+          "weight": 70
+        },
+        {
+          "hex": "#eb5f9e",
+          "weight": 68
+        },
+        {
+          "hex": "#04c74d",
+          "weight": 19
+        }
+      ]
+    },
+    {
+      "name": "Pretty V2",
+      "colours": [
+        {
+          "hex": "#feec01",
+          "weight": 70
+        },
+        {
+          "hex": "#eb5f9e",
+          "weight": 68
+        },
+        {
+          "hex": "#04c74d",
+          "weight": 19
+        },
+        {
+          "hex": "#f9fbff",
+          "weight": 8
+        }
+      ]
+    }
+  ],
+  "risoPatterns": [
+    {
+      "name": "Default",
+      "values": {
+        "misregister": "0",
+        "fade": "28",
+        "speckle": "14",
+        "blotch": "28",
+        "grain": "3",
+        "blotchSize": "260"
+      }
+    }
+  ],
+  "saved": "2026-12-22T04:53:08.753Z",
+  "production": {
+    "saved": "2026-12-22T04:53:08.752Z",
+    "values": {
+      "messageSize": "16",
+      "messageLeading": "135",
+      "messageTracking": "0",
+      "title": "Happy holidays",
+      "font": "Abriko",
+      "typeSize": "128",
+      "lineHeight": "108",
+      "gradientSeed": "325497",
+      "name0": "Cardio",
+      "name1": "Strength",
+      "name2": "Practice",
+      "seed": "998871",
+      "thickness": "20",
+      "wave": "24",
+      "amp": "80",
+      "len": "600",
+      "ripple": "0",
+      "showSpine": true,
+      "smooth": "40",
+      "band": "158",
+      "share": "57",
+      "variety": "28",
+      "soften": "76",
+      "swell": "13",
+      "arms": "1",
+      "wobble": "0",
+      "borderSeed": "999649",
+      "fade": "22",
+      "speckle": "7",
+      "blotch": "20",
+      "grain": "2",
+      "blotchSize": "120",
+      "misregister": "0"
+    },
+    "choices": {
+      "format": "landscape",
+      "mode": "mesh",
+      "style": "spine",
+      "evenGaps": "colour",
+      "alignH": "centre",
+      "alignV": "middle",
+      "borderMode": "match",
+      "messageWeight": "Regular"
+    },
+    "palette": [
+      {
+        "hex": "#F9099F",
+        "weight": 70
+      },
+      {
+        "hex": "#FD714D",
+        "weight": 20
+      },
+      {
+        "hex": "#1E23A3",
+        "weight": 10
+      }
+    ],
+    "spine": null,
+    "stampInk": null
+  }
+}
