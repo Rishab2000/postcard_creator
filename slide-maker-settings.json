@@ -3,23 +3,6 @@
   "version": 1,
   "palettes": [
     {
-      "name": "Pretty",
-      "colours": [
-        {
-          "hex": "#feec01",
-          "weight": 70
-        },
-        {
-          "hex": "#eb5f9e",
-          "weight": 68
-        },
-        {
-          "hex": "#04c74d",
-          "weight": 19
-        }
-      ]
-    },
-    {
       "name": "Pretty V2",
       "colours": [
         {
@@ -39,6 +22,49 @@
           "weight": 8
         }
       ]
+    },
+    {
+      "name": "Christmas",
+      "colours": [
+        {
+          "hex": "#fe0100",
+          "weight": 70
+        },
+        {
+          "hex": "#02ec91",
+          "weight": 30
+        }
+      ]
+    },
+    {
+      "name": "Candy",
+      "colours": [
+        {
+          "hex": "#ffff00",
+          "weight": 28
+        },
+        {
+          "hex": "#ff77ff",
+          "weight": 100
+        },
+        {
+          "hex": "#02ec91",
+          "weight": 69
+        }
+      ]
+    },
+    {
+      "name": "Hay Fever",
+      "colours": [
+        {
+          "hex": "#fec520",
+          "weight": 79
+        },
+        {
+          "hex": "#d1dc5b",
+          "weight": 26
+        }
+      ]
     }
   ],
   "risoPatterns": [
@@ -54,9 +80,9 @@
       }
     }
   ],
-  "saved": "2026-12-22T05:23:58.897Z",
+  "saved": "2026-12-23T16:47:04.266Z",
   "production": {
-    "saved": "2026-12-22T05:23:58.896Z",
+    "saved": "2026-12-23T16:47:04.266Z",
     "values": {
       "messageSize": "9",
       "messageLeading": "120",
@@ -65,7 +91,7 @@
       "font": "Abriko",
       "typeSize": "128",
       "lineHeight": "108",
-      "gradientSeed": "325497",
+      "gradientSeed": "",
       "name0": "Cardio",
       "name1": "Strength",
       "name2": "Practice",
@@ -104,16 +130,12 @@
     },
     "palette": [
       {
-        "hex": "#F9099F",
-        "weight": 70
+        "hex": "#fec520",
+        "weight": 79
       },
       {
-        "hex": "#FD714D",
-        "weight": 20
-      },
-      {
-        "hex": "#1E23A3",
-        "weight": 10
+        "hex": "#d1dc5b",
+        "weight": 26
       }
     ],
     "spine": null,
