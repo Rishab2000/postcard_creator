@@ -91,6 +91,32 @@
           "weight": 75
         }
       ]
+    },
+    {
+      "name": "Astral forest?",
+      "colours": [
+        {
+          "hex": "#00542b",
+          "weight": 70
+        },
+        {
+          "hex": "#02ec91",
+          "weight": 30
+        }
+      ]
+    },
+    {
+      "name": "Pollen in the air",
+      "colours": [
+        {
+          "hex": "#00542b",
+          "weight": 70
+        },
+        {
+          "hex": "#ffe005",
+          "weight": 30
+        }
+      ]
     }
   ],
   "risoPatterns": [
@@ -106,9 +132,9 @@
       }
     }
   ],
-  "saved": "2026-12-23T17:00:27.461Z",
+  "saved": "2026-12-23T17:05:56.465Z",
   "production": {
-    "saved": "2026-12-23T17:00:27.461Z",
+    "saved": "2026-12-23T17:03:16.726Z",
     "values": {
       "messageSize": "9",
       "messageLeading": "120",
@@ -117,7 +143,7 @@
       "font": "Abriko",
       "typeSize": "128",
       "lineHeight": "108",
-      "gradientSeed": "139854",
+      "gradientSeed": "54651",
       "blend": "69",
       "name0": "Cardio",
       "name1": "Strength",
@@ -157,12 +183,12 @@
     },
     "palette": [
       {
-        "hex": "#009bda",
-        "weight": 50
+        "hex": "#00542b",
+        "weight": 70
       },
       {
-        "hex": "#b19168",
-        "weight": 75
+        "hex": "#02ec91",
+        "weight": 30
       }
     ],
     "spine": null,
