@@ -312,6 +312,10 @@
         <input id="gradientSeed" class="dev-only" type="number" min="1" max="999999" title="Gradient seed: where the colours sit">
         <button id="shuffleGradient" type="button">Shuffle gradient</button>
       </div>
+      <label class="field dev-only" title="Low: solid shapes with narrow edges. High: colours melt far into each other.">
+        <span>Blend <b id="blendOut"></b></span>
+        <input id="blend" type="range" min="0" max="100" step="1" value="45">
+      </label>
       <div class="hint dev-only" id="colourHint"></div>
       <div class="row dev-only">
         <input id="paletteName" type="text" placeholder="Palette name">
@@ -778,6 +782,7 @@ function recipeAt(pos) {
 // The colours come from the Gradient colours list: [{ hex, weight }], set on every update.
 const DEFAULT_PALETTE = [{ hex: '#F9099F', weight: 70 }, { hex: '#FD714D', weight: 20 }, { hex: '#1E23A3', weight: 10 }];
 let meshPalette = DEFAULT_PALETTE;
+let meshBlend = 0.45;         // the Blend handle, 0 to 1: set on every update, like the colours
 const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 // Smooth random hills and valleys, about -0.7 to 0.7 (gradient noise, so no visible grid).
 function hillNoise(seed) {
@@ -793,7 +798,7 @@ function hillNoise(seed) {
   };
 }
 // The gradient: every colour has its own soft field over the whole area, and at each point the
-// strongest fields win, blended into each other. The fields are stretched along one direction and
+// strongest field shows at full strength, blending only where it meets the next. The fields are stretched along one direction and
 // bent by more noise, so they sweep and fold like cloth. How sharply they meet also drifts, so one
 // side of a fold is crisp while the other fades out. Each colour's field is raised or lowered until
 // the colour covers its share of the area. Colours mix in OKLab, which keeps the blends clean.
@@ -808,10 +813,13 @@ function makeMesh(w, h, rand) {
     return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
   });
 
+  const chroma = lab.map(c => Math.hypot(c[1], c[2]));
+
   const base = Math.floor(rand() * 1e6), noise = Array.from({ length: n + 5 }, (_, i) => hillNoise(base + i * 101));
   const [bendX, bendY, foldX, foldY, crisp] = noise.slice(n);
   const turn = (rand() < 0.5 ? -1 : 1) * between(rand, 0.45, 1.05), cos = Math.cos(turn), sin = Math.sin(turn);   // sweeps run diagonally
   const long = Math.max(w, h), log = Array(n).fill(0), W_ = new Float64Array(n);
+  let tight = 1;                                             // how tightly shapes meet, set below
   // The colours' strengths at a point (in long-side units), into W_, adding up to 1.
   function strengths(x, y) {
     let u = x * cos + y * sin, v = -x * sin + y * cos;
@@ -819,15 +827,37 @@ function makeMesh(w, h, rand) {
     u += 0.55 * bx; v += 0.55 * by;
     const fx = foldX(u * 1.7, v * 1.7 + 3), fy = foldY(u * 1.7 + 7, v * 1.7);
     u += 0.2 * fx; v += 0.2 * fy;
-    const k = 10.5 + 13 * crisp(x * 1.5 + 2, y * 1.5);
+    const k = tight * (12.5 + 9 * crisp(x * 1.5 + 2, y * 1.5));
     let sum = 0;
     for (let i = 0; i < n; i++) sum += W_[i] = Math.exp(k * noise[i](u * 0.75 + i * 17.3, v * 1.6 + i * 31.7) + log[i]);
-    for (let i = 0; i < n; i++) W_[i] /= sum;
+    // Full strength, then a blend: traces of the other colours are dropped (smoothly), so the middle
+    // of every shape is the pure colour, and mixing only happens where shapes meet.
+    let rest = 0;
+    for (let i = 0; i < n; i++) { const q = W_[i] / sum; rest += W_[i] = q * q * q / (q * q + 0.045); }
+    for (let i = 0; i < n; i++) W_[i] /= rest;
   }
-  for (let round = 0; round < 14 && n > 1; round++) {
-    const got = new Float64Array(n);
-    for (let j = 0; j < 18; j++) for (let i = 0; i < 24; i++) { strengths((i + 0.5) / 24 * w / long, (j + 0.5) / 18 * h / long); for (let c = 0; c < n; c++) got[c] += W_[c] / 432; }
-    for (let c = 0; c < n; c++) log[c] += 0.9 * Math.log(share[c] / Math.max(1e-4, got[c]));
+  // Fit it on a coarse grid: the shares, and how much of the area shows a colour at full strength.
+  // The Blend handle sets that amount, and the shapes meet more tightly or loosely until it's right,
+  // so every arrangement blends as much as the handle says. (Left alone, some would be nearly all
+  // blend, which between opposite colours means mostly grey.)
+  const pureTarget = 0.96 - 0.8 * meshBlend, GX = 24, GY = 18;
+  let lo = Math.log(0.12), hi = Math.log(12);
+  for (let pass = 0; pass < 9 && n > 1; pass++) {
+    tight = Math.exp((lo + hi) / 2);
+    let pure = 0;
+    for (let round = 0; round < 9; round++) {
+      const got = new Float64Array(n);
+      pure = 0;
+      for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+        strengths((i + 0.5) / GX * w / long, (j + 0.5) / GY * h / long);
+        let top = 0;
+        for (let c = 0; c < n; c++) { got[c] += W_[c] / (GX * GY); if (W_[c] > top) top = W_[c]; }
+        if (top > 0.93) pure += 1 / (GX * GY);
+      }
+      for (let c = 0; c < n; c++) log[c] += 0.9 * Math.log(share[c] / Math.max(1e-4, got[c]));
+    }
+    if (Math.abs(pure - pureTarget) < 0.012) break;
+    if (pure < pureTarget) lo = Math.log(tight); else hi = Math.log(tight);
   }
 
   // It's smooth, so a small picture scaled up is enough, and the preview and the print come out alike.
@@ -838,7 +868,12 @@ function makeMesh(w, h, rand) {
   for (let py = 0; py < bh; py++) for (let px = 0; px < bw; px++) {
     strengths((px + 0.5) / bw * w / long, (py + 0.5) / bh * h / long);
     let L = 0, A = 0, B = 0;
-    for (let i = 0; i < n; i++) { L += W_[i] * lab[i][0]; A += W_[i] * lab[i][1]; B += W_[i] * lab[i][2]; }
+    let vivid = 0;
+    for (let i = 0; i < n; i++) { L += W_[i] * lab[i][0]; A += W_[i] * lab[i][1]; B += W_[i] * lab[i][2]; vivid += W_[i] * chroma[i]; }
+    // Opposite colours pass through grey on the way to each other: bring the blend back up to as
+    // vivid as the two it's made of (as far as it goes; right at grey there's no hue to bring back).
+    const lift = Math.min(1.45, vivid / Math.max(1e-6, Math.hypot(A, B)));
+    if (lift > 1) { A *= lift; B *= lift; }
     const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
     const o = (py * bw + px) * 4;
     d[o] = gamma(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
@@ -1393,7 +1428,7 @@ function render(canvas, opts, keep = drawn) {
 
   // Everything under the title (background, gradient, stripes) is kept from the last time and reused
   // while only the title or the grain changes; the gradient alone, while only the pattern does.
-  const meshKey = JSON.stringify([S, W, H, opts.gradientSeed, meshPalette]);
+  const meshKey = JSON.stringify([S, W, H, opts.gradientSeed, meshPalette, meshBlend]);
   const { title: _t, names: _n, riso: _r, typeSize: _ts, align: _a, lineHeight: _l, borderSeed: _bs, borderMode: _bm, ...under } = opts;
   const underKey = JSON.stringify([meshKey, under]);
   let bgMesh = null;
@@ -1545,6 +1580,8 @@ addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeo
 let pending = 0;
 function update() {
   cardChanged();
+  meshBlend = +$('blend').value / 100;
+  $('blendOut').textContent = `${$('blend').value}%`;
   meshPalette = palette.map(c => ({ ...c }));   // the gradient always draws with the current colour list
   const o = readOpts();
   $('namesField').classList.toggle('hidden', o.mode !== 'columns');

@@ -65,6 +65,32 @@
           "weight": 26
         }
       ]
+    },
+    {
+      "name": "Purple rain",
+      "colours": [
+        {
+          "hex": "#ce9fc8",
+          "weight": 79
+        },
+        {
+          "hex": "#99a9c8",
+          "weight": 33
+        }
+      ]
+    },
+    {
+      "name": "River in the trees",
+      "colours": [
+        {
+          "hex": "#009bda",
+          "weight": 40
+        },
+        {
+          "hex": "#b19168",
+          "weight": 75
+        }
+      ]
     }
   ],
   "risoPatterns": [
@@ -80,9 +106,9 @@
       }
     }
   ],
-  "saved": "2026-12-23T16:47:04.266Z",
+  "saved": "2026-12-23T17:00:27.461Z",
   "production": {
-    "saved": "2026-12-23T16:47:04.266Z",
+    "saved": "2026-12-23T17:00:27.461Z",
     "values": {
       "messageSize": "9",
       "messageLeading": "120",
@@ -91,7 +117,8 @@
       "font": "Abriko",
       "typeSize": "128",
       "lineHeight": "108",
-      "gradientSeed": "",
+      "gradientSeed": "139854",
+      "blend": "69",
       "name0": "Cardio",
       "name1": "Strength",
       "name2": "Practice",
@@ -130,12 +157,12 @@
     },
     "palette": [
       {
-        "hex": "#fec520",
-        "weight": 79
+        "hex": "#009bda",
+        "weight": 50
       },
       {
-        "hex": "#d1dc5b",
-        "weight": 26
+        "hex": "#b19168",
+        "weight": 75
       }
     ],
     "spine": null,
