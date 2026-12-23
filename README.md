@@ -22,6 +22,7 @@ There are two pages, both from `slide-maker.html`:
 - Pick a background, a stripe style and colours. In **Spine**, drag on the preview to draw the line the bands follow.
 - Flip to **Back** to write the message: it fills the left column, then the right, in Medway, shrinking to fit. Name, date and location are stamped into the boxes below; **Stamp again** re-stamps them.
 - Postcards export as two-page PDFs (front, then back): **PDF · 5×7** is the card at its final size; **PDF · bleed + marks** is the full sheet for the printer (0.5 in bleed, crop marks). Print at 100%, not "fit to page".
+- In production, **Share postcard** puts both in one PDF (front, back, a "↓ For printing purpose ↓" page, then the printer's front and back) and opens the system share menu.
 - Slides save as PNG.
 
 ## Saved settings

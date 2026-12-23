@@ -21,8 +21,8 @@
   columns backgrounds, the BS Abriko title with its gradient (or flat) border, and the riso grain,
   drawn at 1920×1080 and saved as a PNG.
   The drawing follows the Swift script step by step. Two differences:
-  - SwiftUI's MeshGradient isn't in browsers, so the mesh is rebuilt here (same points and colours,
-    smooth interpolation); close, not pixel-identical.
+  - The "mesh" gradient is its own: soft, folding colour fields over the whole card (see makeMesh),
+    not SwiftUI's MeshGradient.
   - The random numbers come from a different generator, so a seed here doesn't give the same
     picture as the same seed in the Swift script.
   The font is embedded below as base64, so this one file is all you need.
@@ -144,6 +144,15 @@
     background: var(--cream);
   }
 
+  .share-bar { display: none; }
+  .public .share-bar { display: block; position: fixed; z-index: 5; left: 28px; width: 300px; bottom: 28px; transition: transform .28s ease; }
+  .public .share-bar.away { transform: translateY(calc(100% + 40px)); }
+  .share-bar button { width: 100%; min-height: 52px; font-size: 16px; border-radius: 12px; box-shadow: 0 6px 20px rgba(60, 40, 10, .22); }
+  .share-bar button[aria-busy=true] { cursor: progress; }
+  .share-bar button[aria-busy=true] span { opacity: .65; }
+  .public aside { padding-bottom: 84px; }                    /* room for the button after the last control */
+  @media (prefers-reduced-motion: reduce) { .public .share-bar { transition: none; } }
+
   /* Phones and narrow windows: one column. Title, Front / Back, the card, then the controls. The card
      stays at the top while the controls scroll under it, so every change can be seen. */
   @media (max-width: 860px) {
@@ -155,6 +164,9 @@
     main { position: sticky; top: 0; z-index: 2; justify-content: center; margin: -8px -16px; padding: 8px 16px; background: var(--paper); }
     canvas { max-height: 52vh; max-height: 52svh; box-shadow: 0 1px 0 var(--line), 0 4px 14px rgba(60, 40, 10, .12); }
     .draw-hint p { font-size: 14px; padding: 0 12px; }
+    .public .app { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+    .public .share-bar { left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); width: auto; bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .public .share-bar.away { transform: translateY(calc(100% + 40px + env(safe-area-inset-bottom))); }
 
     /* Finger-sized controls. 16 px type also stops iPhones zooming in when a field is tapped. */
     input[type=text], input[type=number], textarea, select, .colour-row input.hex { font-size: 16px; }
@@ -464,11 +476,11 @@
 
     <button id="download" class="primary" type="button">Download PNG</button>
     <!-- Print formats export PDFs instead: the card cut to size, or the full sheet for the printer. -->
-    <div class="row keep-back pub" id="pdfButtons">
+    <div class="row keep-back" id="pdfButtons">
       <button id="pdfTrim" class="primary" type="button">PDF · <span class="trimSize">5×7</span></button>
       <button id="pdfBleed" class="primary" type="button">PDF · bleed + marks</button>
     </div>
-    <div class="hint keep-back pub" id="exportNote"></div>
+    <div class="hint keep-back" id="exportNote"></div>
 
     <div class="hint keep-back" id="settingsNote"></div>
     <div class="status" id="status"></div>
@@ -501,6 +513,12 @@
       <p>Draw a line on the card to change the pattern</p>
     </div>
   </div></main>
+</div>
+
+<!-- Production: one button for everything. It leaves by the bottom edge while scrolling down and comes
+     back on the way up. -->
+<div id="shareBar" class="share-bar">
+  <button id="shareCard" class="primary" type="button"><span id="shareLabel" aria-live="polite">Share postcard</span></button>
 </div>
 
 <script>
@@ -749,11 +767,6 @@ function hash01(n) {               // per-texel speckle
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 const between = (rand, lo, hi) => lo + (hi - lo) * rand();
-function shuffled(arr, rand) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
 function recipeAt(pos) {
   const i0 = Math.floor(pos) % CYCLE.length, f = pos - Math.floor(pos);
   const a = CYCLE[i0], b = CYCLE[(i0 + 1) % CYCLE.length];
@@ -761,100 +774,84 @@ function recipeAt(pos) {
   return { angle: mix('angle'), turn: mix('turn'), distance: mix('distance'), shift: mix('shift') };
 }
 
-// ---------- Mesh gradient (stand-in for SweepMesh.random()) ----------
-// A 5×4 blue/orange/pink mesh, w × h points, as at the middle of a sweep: the area sits on the band's
-// fully coloured middle (band 2.6× as tall as the area; rows at 0, 30%, 70%, 100%; top and bottom
-// rows transparent). Returns a canvas of w·S × h·S pixels.
-// The gradient's colours: [{ hex, weight }]; set from the Gradient colours list on every update.
+// ---------- The gradient ----------
+// The colours come from the Gradient colours list: [{ hex, weight }], set on every update.
 const DEFAULT_PALETTE = [{ hex: '#F9099F', weight: 70 }, { hex: '#FD714D', weight: 20 }, { hex: '#1E23A3', weight: 10 }];
 let meshPalette = DEFAULT_PALETTE;
 const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-// n colour points split by weight (largest remainder), so 70/20/10 over 10 points gives 7/2/1.
-function paletteCounts(palette, n) {
-  const used = palette.filter(c => c.weight > 0);
-  const total = used.reduce((a, c) => a + c.weight, 0);
-  if (!total) return palette.map((c, i) => i === 0 ? n : 0);
-  const exact = palette.map(c => c.weight > 0 ? c.weight / total * n : 0);
-  const counts = exact.map(Math.floor);
-  let left = n - counts.reduce((a, b) => a + b, 0);
-  exact.map((e, i) => [e - counts[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0 && exact[i] > 0) { counts[i]++; left--; } });
-  return counts;
+// Smooth random hills and valleys, about -0.7 to 0.7 (gradient noise, so no visible grid).
+function hillNoise(seed) {
+  const G = new Float64Array(512);
+  for (let i = 0; i < 256; i++) { const a = hash01((Math.imul(seed, 7919) + i) | 0) * Math.PI * 2; G[i * 2] = Math.cos(a); G[i * 2 + 1] = Math.sin(a); }
+  const corner = (ix, iy, dx, dy) => { const g = ((Math.imul(ix, 73) ^ Math.imul(iy, 151)) & 255) * 2; return G[g] * dx + G[g + 1] * dy; };
+  const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
+  return (x, y) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = ease(fx), v = ease(fy);
+    const top = corner(ix, iy, fx, fy) * (1 - u) + corner(ix + 1, iy, fx - 1, fy) * u;
+    const bottom = corner(ix, iy + 1, fx, fy - 1) * (1 - u) + corner(ix + 1, iy + 1, fx - 1, fy - 1) * u;
+    return top * (1 - v) + bottom * v;
+  };
 }
-function paletteMix(palette, n) {
-  const counts = paletteCounts(palette, n);
-  return palette.flatMap((c, i) => Array(counts[i]).fill(hexToRgb(c.hex)));
-}
-
+// The gradient: every colour has its own soft field over the whole area, and at each point the
+// strongest fields win, blended into each other. The fields are stretched along one direction and
+// bent by more noise, so they sweep and fold like cloth. How sharply they meet also drifts, so one
+// side of a fold is crisp while the other fades out. Each colour's field is raised or lowered until
+// the colour covers its share of the area. Colours mix in OKLab, which keeps the blends clean.
 function makeMesh(w, h, rand) {
-  const COLS = 5, ROWS = 4, rowY = [0, 0.30, 0.70, 1];
-  const P = [];
-  for (let r = 0; r < ROWS; r++) {
-    P.push([]);
-    for (let c = 0; c < COLS; c++) {
-      const nx = (c === 0 || c === COLS - 1) ? 0 : between(rand, -0.06, 0.06);
-      const ny = (r === 0 || r === ROWS - 1) ? 0 : between(rand, -0.05, 0.05);
-      P[r].push([c / (COLS - 1) + nx, rowY[r] + ny]);
-    }
+  const colours = meshPalette.filter(c => c.weight > 0);
+  const inks = (colours.length ? colours : DEFAULT_PALETTE), total = inks.reduce((a, c) => a + c.weight, 0);
+  const share = inks.map(c => c.weight / total), n = inks.length;
+  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  const lab = inks.map(c => {
+    const [r, g, b] = hexToRgb(c.hex).map(lin);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+  });
+
+  const base = Math.floor(rand() * 1e6), noise = Array.from({ length: n + 5 }, (_, i) => hillNoise(base + i * 101));
+  const [bendX, bendY, foldX, foldY, crisp] = noise.slice(n);
+  const turn = (rand() < 0.5 ? -1 : 1) * between(rand, 0.45, 1.05), cos = Math.cos(turn), sin = Math.sin(turn);   // sweeps run diagonally
+  const long = Math.max(w, h), log = Array(n).fill(0), W_ = new Float64Array(n);
+  // The colours' strengths at a point (in long-side units), into W_, adding up to 1.
+  function strengths(x, y) {
+    let u = x * cos + y * sin, v = -x * sin + y * cos;
+    const bx = bendX(u * 1.1 + 5, v * 1.1), by = bendY(u * 1.1, v * 1.1 + 9);
+    u += 0.55 * bx; v += 0.55 * by;
+    const fx = foldX(u * 1.7, v * 1.7 + 3), fy = foldY(u * 1.7 + 7, v * 1.7);
+    u += 0.2 * fx; v += 0.2 * fy;
+    const k = 10.5 + 13 * crisp(x * 1.5 + 2, y * 1.5);
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += W_[i] = Math.exp(k * noise[i](u * 0.75 + i * 17.3, v * 1.6 + i * 31.7) + log[i]);
+    for (let i = 0; i < n; i++) W_[i] /= sum;
   }
-  // The ten fully coloured points are shared out between the palette by its percentages (the
-  // default palette gives the Swift script's 7 pink, 2 orange, 1 blue), then shuffled.
-  const middle = shuffled(paletteMix(meshPalette, 10), rand);
-  const upper = middle.slice(0, COLS), lower = middle.slice(COLS);
-  const pm = (c, a) => [c[0] * a, c[1] * a, c[2] * a, 255 * a];   // premultiplied, 0…255
-  const C = [upper.map(c => pm(c, 0)), upper.map(c => pm(c, 1)), lower.map(c => pm(c, 1)), lower.map(c => pm(c, 0))];
+  for (let round = 0; round < 14 && n > 1; round++) {
+    const got = new Float64Array(n);
+    for (let j = 0; j < 18; j++) for (let i = 0; i < 24; i++) { strengths((i + 0.5) / 24 * w / long, (j + 0.5) / 18 * h / long); for (let c = 0; c < n; c++) got[c] += W_[c] / 432; }
+    for (let c = 0; c < n; c++) log[c] += 0.9 * Math.log(share[c] / Math.max(1e-4, got[c]));
+  }
 
-  // Flat copies for the pixel loop below, which runs hundreds of thousands of times: no arrays or
-  // closures are made per pixel. K has one row and column of repeats around the colours (for cr).
-  const px0 = new Float64Array(ROWS * COLS), py0 = new Float64Array(ROWS * COLS);
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { px0[r * COLS + c] = P[r][c][0]; py0[r * COLS + c] = P[r][c][1]; }
-  const KW = COLS + 2, K = new Float64Array((ROWS + 2) * KW * 4);
-  for (let r = -1; r <= ROWS; r++) for (let c = -1; c <= COLS; c++) for (let ch = 0; ch < 4; ch++)
-    K[((r + 1) * KW + c + 1) * 4 + ch] = C[Math.max(0, Math.min(ROWS - 1, r))][Math.max(0, Math.min(COLS - 1, c))][ch];
-  const cr = (p0, p1, p2, p3, t) =>
-    0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
-  const out = new Float64Array(4);
-
-  // The gradient is smooth, so compute it at a quarter of the final resolution and scale up.
-  const outW = Math.max(1, Math.round(w * S)), outH = Math.max(1, Math.round(h * S));
-  const bw = Math.max(8, Math.round(outW / 4)), bh = Math.max(8, Math.round(outH / 4));
+  // It's smooth, so a small picture scaled up is enough, and the preview and the print come out alike.
+  const bw = Math.max(8, Math.round(w / long * 360)), bh = Math.max(8, Math.round(h / long * 360));
   const small = document.createElement('canvas'); small.width = bw; small.height = bh;
-  const sctx = small.getContext('2d');
-  const img = sctx.createImageData(bw, bh), d = img.data;
-  const top = (2.6 - 1) / 2 / 2.6, span = 1 / 2.6;       // the area's slice of the band
-  for (let py = 0; py < bh; py++) {
-    const Y = top + (py + 0.5) / bh * span;
-    for (let px = 0; px < bw; px++) {
-      const X = (px + 0.5) / bw;
-      // Invert the grid map: start from the un-nudged guess and correct a few times.
-      let u = X * (COLS - 1);
-      let v = Y < rowY[1] ? Y / rowY[1] : Y < rowY[2] ? 1 + (Y - rowY[1]) / (rowY[2] - rowY[1]) : 2 + (Y - rowY[2]) / (1 - rowY[2]);
-      for (let k = 0; k < 6; k++) {
-        // Grid position of (u, v) in [0,4]×[0,3], bilinear inside a cell.
-        const ci = Math.min(Math.floor(u), COLS - 2), ri = Math.min(Math.floor(v), ROWS - 2);
-        const fu = u - ci, fv = v - ri, g = ri * COLS + ci;
-        const x = (px0[g] * (1 - fu) + px0[g + 1] * fu) * (1 - fv) + (px0[g + COLS] * (1 - fu) + px0[g + COLS + 1] * fu) * fv;
-        const y = (py0[g] * (1 - fu) + py0[g + 1] * fu) * (1 - fv) + (py0[g + COLS] * (1 - fu) + py0[g + COLS + 1] * fu) * fv;
-        u = Math.max(0, Math.min(COLS - 1, u + (X - x) * (COLS - 1)));
-        v = Math.max(0, Math.min(ROWS - 1, v + (Y - y) / (rowY[ri + 1] - rowY[ri])));
-      }
-      const ci = Math.min(Math.floor(u), COLS - 2), ri = Math.min(Math.floor(v), ROWS - 2);
-      const fu = u - ci, fv = v - ri;
-      for (let ch = 0; ch < 4; ch++) {
-        const k0 = (ri * KW + ci) * 4 + ch, k1 = k0 + KW * 4, k2 = k1 + KW * 4, k3 = k2 + KW * 4;
-        out[ch] = cr(cr(K[k0], K[k0 + 4], K[k0 + 8], K[k0 + 12], fu), cr(K[k1], K[k1 + 4], K[k1 + 8], K[k1 + 12], fu),
-                     cr(K[k2], K[k2 + 4], K[k2 + 8], K[k2 + 12], fu), cr(K[k3], K[k3 + 4], K[k3 + 8], K[k3 + 12], fu), fv);
-      }
-      const a = Math.max(0, Math.min(255, out[3]));
-      const o = (py * bw + px) * 4;
-      for (let ch = 0; ch < 3; ch++) d[o + ch] = a > 0 ? Math.max(0, Math.min(255, out[ch] / a * 255)) : 0;
-      d[o + 3] = a;
-    }
+  const sctx = small.getContext('2d'), img = sctx.createImageData(bw, bh), d = img.data;
+  const gamma = v => 255 * (v <= 0.0031308 ? 12.92 * Math.max(0, v) : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);
+  for (let py = 0; py < bh; py++) for (let px = 0; px < bw; px++) {
+    strengths((px + 0.5) / bw * w / long, (py + 0.5) / bh * h / long);
+    let L = 0, A = 0, B = 0;
+    for (let i = 0; i < n; i++) { L += W_[i] * lab[i][0]; A += W_[i] * lab[i][1]; B += W_[i] * lab[i][2]; }
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
+    const o = (py * bw + px) * 4;
+    d[o] = gamma(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+    d[o + 1] = gamma(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+    d[o + 2] = gamma(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+    d[o + 3] = 255;
   }
+  // Scaled up smoothly: all grain and texture comes from the riso settings (see render).
   sctx.putImageData(img, 0, 0);
-  const big = document.createElement('canvas'); big.width = outW; big.height = outH;
+  const big = document.createElement('canvas'); big.width = Math.max(1, Math.round(w * S)); big.height = Math.max(1, Math.round(h * S));
   const bctx = big.getContext('2d');
   bctx.imageSmoothingEnabled = true; bctx.imageSmoothingQuality = 'high';
-  bctx.drawImage(small, 0, 0, outW, outH);
+  bctx.drawImage(small, 0, 0, big.width, big.height);
   return big;
 }
 
@@ -1547,6 +1544,7 @@ let sizeTimer = 0, lastScale = 0;
 addEventListener('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (previewScale() !== lastScale) update(); }, 200); });
 let pending = 0;
 function update() {
+  cardChanged();
   meshPalette = palette.map(c => ({ ...c }));   // the gradient always draws with the current colour list
   const o = readOpts();
   $('namesField').classList.toggle('hidden', o.mode !== 'columns');
@@ -1618,6 +1616,7 @@ function frontInk() {
   return toHex(ink);
 }
 function updateBack() {
+  cardChanged();
   const pt = +$('messageSize').value, leading = +$('messageLeading').value, tracking = +$('messageTracking').value;
   $('messageSizeOut').textContent = `${pt} pt`;
   $('messageLeadingOut').textContent = `${leading}%`;
@@ -1686,7 +1685,6 @@ let palette = DEFAULT_PALETTE.map(c => ({ ...c }));
 function renderColourRows() {
   const box = $('colourRows'); box.innerHTML = '';
   const total = palette.reduce((a, c) => a + c.weight, 0) || 1;
-  const counts = paletteCounts(palette, 10);
   palette.forEach((c, i) => {
     const row = document.createElement('div'); row.className = 'colour-row';
     row.innerHTML = `<input type="color" value="${c.hex}"><input class="hex" type="text" value="${c.hex.toUpperCase()}" maxlength="7" spellcheck="false"><input type="range" min="0" max="100" step="1" value="${c.weight}"><b>${Math.round(c.weight / total * 100)}%</b><button type="button" title="Remove">×</button>`;
@@ -1714,12 +1712,11 @@ function renderColourRows() {
   });
   refreshShares();
 }
-// The gradient has ten coloured points, so each share is shown as how many of them it gets.
+// Each colour's share of the gradient, as a percentage of the total.
 function refreshShares() {
   const total = palette.reduce((a, c) => a + c.weight, 0) || 1;
-  const counts = paletteCounts(palette, 10);
   [...$('colourRows').children].forEach((row, i) => row.querySelector('b').textContent = `${Math.round(palette[i].weight / total * 100)}%`);
-  $('colourHint').textContent = 'Points in the gradient: ' + palette.map((c, i) => counts[i]).join(' · ') + ' of 10';
+  $('colourHint').textContent = '';
   meshPalette = palette.map(c => ({ ...c }));
 }
 $('addColour').onclick = () => {
@@ -2053,7 +2050,8 @@ async function deflate(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
-// pages: [{ source, sx, sy, sw, sh, boxes }] → one PDF, a page each.
+// pages: [{ source, sx, sy, sw, sh, boxes }] → one PDF, a page each. A source can be a function that
+// draws its canvas, so big pages are only made when their turn comes.
 async function pdfFromPages(pages) {
   const pt = v => +(v / FORMAT.dpi * 72).toFixed(3);           // pixels → PDF points
   const enc = t => new TextEncoder().encode(t);
@@ -2071,7 +2069,7 @@ async function pdfFromPages(pages) {
   const kids = pages.map((_, i) => `${3 + 3 * i} 0 R`).join(' ');
   obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
   for (const [i, { source, sx, sy, sw, sh, boxes = {} }] of pages.entries()) {
-    const px = source.getContext('2d').getImageData(sx, sy, sw, sh).data;
+    const px = (typeof source === 'function' ? source() : source).getContext('2d').getImageData(sx, sy, sw, sh).data;
     const rgb = new Uint8Array(sw * sh * 3);
     for (let p = 0, j = 0; p < px.length; p += 4, j += 3) { rgb[j] = px[p]; rgb[j + 1] = px[p + 1]; rgb[j + 2] = px[p + 2]; }
     const data = await deflate(rgb);
@@ -2094,24 +2092,25 @@ function saveBlob(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// The front and back at full print size, as pages: cut to size, or as the printer's sheet.
+function cardPages(withBleed) {
+  const b = FORMAT.bleed * S, sl = FORMAT.slug * S, tw = FORMAT.trimW * S, th = FORMAT.trimH * S;
+  if (!withBleed) return [art, backArt].map(src => ({ source: src, sx: b, sy: b, sw: tw, sh: th }));
+  const sheet = src => { const pg = document.createElement('canvas'); pg.width = canvas.width; pg.height = canvas.height; composePage(pg, src); return pg; };
+  const boxes = { TrimBox: [sl + b, sl + b, tw, th], BleedBox: [sl, sl, tw + 2 * b, th + 2 * b] };
+  return [art, backArt].map(src => ({ source: () => sheet(src), sx: 0, sy: 0, sw: canvas.width, sh: canvas.height, boxes }));
+}
+// Draw both sides now: update() leaves the front to the next screen refresh, which may not have come
+// yet (just loaded, just edited, or the tab is in the background).
+function drawForPrint() {
+  render(art, readOpts(), shownArt === art ? drawn : {});    // a phone keeps its small preview's parts instead
+  updateBack();
+}
 async function exportPdf(withBleed) {
   const note = $('exportNote'); note.textContent = 'Making the PDF…';
   try {
-    // Two pages: the front, then the back.
-    const b = FORMAT.bleed * S, sl = FORMAT.slug * S, tw = FORMAT.trimW * S, th = FORMAT.trimH * S;
-    // Draw the front now: update() leaves it to the next screen refresh, which may not have come yet
-    // (just loaded, just edited, or the tab is in the background).
-    render(art, readOpts(), shownArt === art ? drawn : {});    // a phone keeps its small preview's parts instead
-    updateBack();
-    let pages;
-    if (withBleed) {
-      const sheet = src => { const pg = document.createElement('canvas'); pg.width = canvas.width; pg.height = canvas.height; composePage(pg, src); return pg; };
-      const boxes = { TrimBox: [sl + b, sl + b, tw, th], BleedBox: [sl, sl, tw + 2 * b, th + 2 * b] };
-      pages = [art, backArt].map(src => ({ source: sheet(src), sx: 0, sy: 0, sw: canvas.width, sh: canvas.height, boxes }));
-    } else {
-      pages = [art, backArt].map(src => ({ source: src, sx: b, sy: b, sw: tw, sh: th }));
-    }
-    const blob = await pdfFromPages(pages);
+    drawForPrint();
+    const blob = await pdfFromPages(cardPages(withBleed));   // two pages: the front, then the back
     saveBlob(blob, withBleed ? 'Postcard-bleed.pdf' : 'Postcard.pdf');
     const size = withBleed ? `${(canvas.width / FORMAT.dpi).toFixed(2)} × ${(canvas.height / FORMAT.dpi).toFixed(2)} in sheet, cut to ${FORMAT.trimW / IN} × ${FORMAT.trimH / IN} in`
                            : `${FORMAT.trimW / IN} × ${FORMAT.trimH / IN} in, ready to print as is`;
@@ -2122,6 +2121,70 @@ async function exportPdf(withBleed) {
 }
 $('pdfTrim').onclick = () => exportPdf(false);
 $('pdfBleed').onclick = () => exportPdf(true);
+
+// ---------- Share (production) ----------
+// One PDF for both uses: front and back at the card's size, a divider page, then front and back as
+// the printer's sheets (bleed and crop marks). It opens the system's share menu, or downloads where
+// the browser can't share files.
+function dividerPage(text) {
+  const pg = document.createElement('canvas'); pg.width = FORMAT.trimW * S; pg.height = FORMAT.trimH * S;
+  const c = pg.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, pg.width, pg.height);
+  c.fillStyle = BACK.text; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `${24 * PX_PER_PT}px ${stampFonts.family}`;
+  c.fillText(text, pg.width / 2, pg.height / 2);
+  return pg;
+}
+let shareFile = null, shareBusy = false, cardVersion = 0;
+const shareLabel = text => { $('shareLabel').textContent = text; };
+// Called on every change to the card: a PDF made before it is out of date.
+function cardChanged() { cardVersion++; if (shareFile) { shareFile = null; shareLabel('Share postcard'); } }
+async function makeShareFile() {
+  for (;;) {
+    drawForPrint();
+    const version = cardVersion;
+    const blob = await pdfFromPages([
+      ...cardPages(false),
+      { source: () => dividerPage('↓ For printing purpose ↓'), sx: 0, sy: 0, sw: FORMAT.trimW * S, sh: FORMAT.trimH * S },
+      ...cardPages(true),
+    ]);
+    if (version === cardVersion) return new File([blob], 'Postcard.pdf', { type: 'application/pdf' });   // else edited meanwhile: again
+  }
+}
+$('shareCard').onclick = async () => {
+  if (shareBusy) return;
+  shareBusy = true; $('shareCard').setAttribute('aria-busy', 'true'); showShareBar(true);
+  let label = 'Share postcard';
+  try {
+    if (!shareFile) {
+      shareLabel('Preparing postcard…');
+      await new Promise(r => setTimeout(r, 30));             // let the label show before the heavy work
+      shareFile = await makeShareFile();
+    }
+    if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+      try { await navigator.share({ files: [shareFile] }); }
+      catch (e) {
+        // The menu only opens right after a tap. If making the PDF took too long, it's ready for the next one.
+        if (e.name === 'NotAllowedError') label = 'Ready, tap to share';
+        else if (e.name !== 'AbortError') saveBlob(shareFile, shareFile.name);   // AbortError: they closed the menu
+      }
+    } else saveBlob(shareFile, shareFile.name);
+  } catch (e) { shareFile = null; label = "Couldn't make the PDF. Try again"; }
+  shareBusy = false; $('shareCard').removeAttribute('aria-busy');
+  shareLabel(label);
+};
+// Away on the way down, back on the way up. Positions past either end (iPhone's bounce) don't count.
+function showShareBar(on) { $('shareBar').classList.toggle('away', !on); }
+if (PUBLIC) {
+  let lastY = 0;
+  addEventListener('scroll', () => {
+    const y = Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+    if (Math.abs(y - lastY) < 6 && y > 0) return;            // ignore tiny jitters
+    showShareBar(y <= lastY || y === 0 || shareBusy);
+    lastY = y;
+  }, { passive: true });
+  $('shareCard').addEventListener('focus', () => showShareBar(true));   // reached with the keyboard
+}
 
 $('download').onclick = () => {
   const o = readOpts();
